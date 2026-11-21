@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Copyright (C) 2026 Pavel Dubrova <pashadubrova@gmail.com>
+ */
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+soong_config_module_type {
+    name: "sony_fingerprint_cc_defaults",
+    module_type: "cc_defaults",
+    config_namespace: "sony_fingerprint",
+    value_variables: [
+        "tz_firmware_path",
+        "tz_transport",
+    ],
+    properties: [
+        "cflags",
+        "shared_libs",
+    ],
+}
+
+sony_fingerprint_cc_defaults {
+    name: "fingerprint.sony_defaults",
+    vendor: true,
+
+    cpp_std: "c++20",
+
+    cflags: [
+        "-Wall",
+        "-Wextra",
+    ],
+
+    cppflags: ["-fexceptions"],
+
+    shared_libs: [
+        "android.hardware.biometrics.common-V4-ndk",
+        "android.hardware.biometrics.fingerprint-V4-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "libdmabufheap",
+        "libhardware",
+    ],
+
+    soong_config_variables: {
+        tz_firmware_path: {
+            cflags: ["-DFP_TZ_FIRMWARE_PATH=\"%s\""],
+        },
+
+        tz_transport: {
+            cflags: ["-DFP_TZ_TRANSPORT=\"%s\""],
+        },
+    },
+}
+
+cc_library_shared {
+    name: "libfingerprint.sony",
+    defaults: ["fingerprint.sony_defaults"],
+
+    srcs: [
+        "aidl/Fingerprint.cpp",
+        "aidl/Session.cpp",
+        "egistec/EgisFpDevice.cpp",
+        "egistec/Probe.cpp",
+        "egistec/bix/BixSensor.cpp",
+        "egistec/bix/BixTrustlet.cpp",
+        "egistec/rbs/RbsSensor.cpp",
+        "egistec/rbs/RbsTrustlet.cpp",
+        "qsee/DmaBuffer.cpp",
+        "qsee/ElfImage.cpp",
+        "qsee/KeymasterTrustlet.cpp",
+        "qsee/MinkApp.cpp",
+        "qsee/Trustlet.cpp",
+        "sensor/CancelToken.cpp",
+        "sensor/SensorFactory.cpp",
+        "sensor/TemplateDir.cpp",
+        "util/SharedLibrary.cpp",
+    ],
+
+    export_include_dirs: ["."],
+}
+
+cc_binary {
+    name: "fingerprint-service.sony",
+    defaults: ["fingerprint.sony_defaults"],
+    relative_install_path: "hw",
+
+    srcs: ["service/main.cpp"],
+    shared_libs: ["libfingerprint.sony"],
+
+    init_rc: ["service/fingerprint-sony.rc"],
+    vintf_fragments: ["service/fingerprint-sony.xml"],
+}

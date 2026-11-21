@@ -4,15 +4,31 @@ UseTab: Never
 DerivePointerAlignment: false
 PointerAlignment: Right
 NamespaceIndentation: None
-ColumnLimit: 0
+ColumnLimit: 100
+# Keep the bodies of functions, ifs and loops on their own lines.
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+# Line up the '=' of consecutive assignments (enumerators, constants, field after field).
+AlignConsecutiveAssignments:
+  Enabled: true
+  AcrossEmptyLines: false
+  AcrossComments: false
 IncludeBlocks: Regroup
+# No special place for the "main" header of a .cpp file.
+IncludeIsMainRegex: '_never_main_$'
 IncludeCategories:
-  # Relative includes first:
-  - Regex:           '^".*'
-    Priority:        1
-  # Other (local or global) includes:
-  - Regex:           '^<.*\.h>'
-    Priority:        2
-  # std includes last; prevent as much leaking as possible:
-  - Regex:           '^<.*'
+  # AOSP: aidl, binder, libbase, libhardware, libdmabufheap, ...
+  - Regex:           '^<(aidl|android|android-base|hardware|BufferAllocator|cutils|log|utils)/'
     Priority:        3
+  # C system headers:
+  - Regex:           '^<.*\.h>'
+    Priority:        1
+  # C++ standard library:
+  - Regex:           '^<.*'
+    Priority:        2
+  # Project:
+  - Regex:           '^".*'
+    Priority:        4
+Standard: c++20
