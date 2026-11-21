@@ -1,0 +1,4 @@
+service vendor.fingerprint-sony /vendor/bin/hw/fingerprint-service.sony
+    class late_start
+    user system
+    group system input
