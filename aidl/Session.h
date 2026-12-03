@@ -14,6 +14,7 @@
 #include <aidl/android/hardware/biometrics/fingerprint/BnSession.h>
 #include <aidl/android/hardware/biometrics/fingerprint/ISessionCallback.h>
 
+#include "aidl/LockoutTracker.h"
 #include "aidl/WorkerThread.h"
 #include "sensor/Sensor.h"
 
@@ -27,7 +28,7 @@ namespace aidl::android::hardware::biometrics::fingerprint {
 class Session : public BnSession, public sensor::SensorListener {
    public:
     Session(int32_t userId, std::shared_ptr<ISessionCallback> cb,
-            std::shared_ptr<sensor::Sensor> sensor);
+            std::shared_ptr<sensor::Sensor> sensor, std::shared_ptr<LockoutTracker> lockout);
 
     ~Session() override;
 
@@ -128,14 +129,21 @@ class Session : public BnSession, public sensor::SensorListener {
     /** Reports how an operation ended (onError() unless it was a success the listener reported). */
     void ReportOutcome(sensor::Outcome outcome);
 
+    /** Tells the framework about a lockout; a timed one is cleared by a timer when it is over. */
+    void ReportLockout(const LockoutStatus &status);
+
     const int32_t mUserId;
     const std::shared_ptr<ISessionCallback> mCb;
     const std::shared_ptr<sensor::Sensor> mSensor;
+    const std::shared_ptr<LockoutTracker> mLockout;
 
     std::atomic<bool> mClosed{false};
 
     std::mutex mActiveMutex;
     std::shared_ptr<sensor::CancelToken> mActive;
+
+    /** Set when a failed attempt locked the user out during authenticate(); worker thread only. */
+    bool mLockedOut = false;
 
     std::unordered_set<int64_t> mChallenges;
 

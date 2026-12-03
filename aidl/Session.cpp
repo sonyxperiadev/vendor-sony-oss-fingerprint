@@ -4,7 +4,9 @@
  */
 
 #include <algorithm>
+#include <chrono>
 #include <random>
+#include <thread>
 
 #include <android/binder_status.h>
 
@@ -17,6 +19,12 @@
 namespace aidl::android::hardware::biometrics::fingerprint {
 
 namespace {
+
+/**
+ * A short delay after a rejected finger to prevent unintended consecutive failure detections
+ * caused by rapid successive attempts.
+ */
+constexpr int kRejectDelayMs = 300;
 
 constexpr size_t kMaxChallenges = 16;
 
@@ -68,8 +76,11 @@ int64_t RandomChallenge() {
 }  // namespace
 
 Session::Session(int32_t userId, std::shared_ptr<ISessionCallback> cb,
-                 std::shared_ptr<sensor::Sensor> sensor)
-    : mUserId(userId), mCb(std::move(cb)), mSensor(std::move(sensor)) {
+                 std::shared_ptr<sensor::Sensor> sensor, std::shared_ptr<LockoutTracker> lockout)
+    : mUserId(userId),
+      mCb(std::move(cb)),
+      mSensor(std::move(sensor)),
+      mLockout(std::move(lockout)) {
     LOGI("Session created for user {}", mUserId);
 }
 
@@ -186,8 +197,45 @@ void Session::RunAuthenticate(int64_t operationId, sensor::CancelToken &token) {
         return;
     }
 
+    /*
+     * The framework does not ask while it knows about a lockout, but it may have lost that
+     * knowledge (a new session, a restart of the framework).
+     */
+    const LockoutStatus lockout = mLockout->Check(mUserId);
+    if (lockout.mode != LockoutMode::kNone) {
+        LOGW("User {} is locked out, not authenticating", mUserId);
+        ReportLockout(lockout);
+        return;
+    }
+
     LOGI("Starting authentication for user {}", mUserId);
-    ReportOutcome(mSensor->Authenticate(mUserId, static_cast<uint64_t>(operationId), *this, token));
+    mLockedOut = false;
+    const sensor::Outcome outcome =
+        mSensor->Authenticate(mUserId, static_cast<uint64_t>(operationId), *this, token);
+    // A lockout already ended the operation; the cancel it caused is not an error to report.
+    if (!mLockedOut)
+        ReportOutcome(outcome);
+}
+
+void Session::ReportLockout(const LockoutStatus &status) {
+    switch (status.mode) {
+        case LockoutMode::kNone:
+            return;
+        case LockoutMode::kPermanent:
+            mCb->onLockoutPermanent();
+            return;
+        case LockoutMode::kTimed:
+            mCb->onLockoutTimed(status.remainingMs);
+            // The timer holds what it needs, the session may be gone when it fires.
+            std::thread([cb = mCb, lockout = mLockout, user = mUserId,
+                         generation = status.generation, ms = status.remainingMs] {
+                std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+                if (lockout->TimerValid(user, generation) &&
+                    lockout->Check(user).mode == LockoutMode::kNone)
+                    cb->onLockoutCleared();
+            }).detach();
+            return;
+    }
 }
 
 void Session::ReportOutcome(sensor::Outcome outcome) {
@@ -222,9 +270,34 @@ void Session::OnEnrollProgress(uint32_t fid, uint32_t remaining) {
 
 void Session::OnAuthRejected() {
     mCb->onAuthenticationFailed();
+
+    std::shared_ptr<sensor::CancelToken> active;
+    {
+        std::lock_guard lock(mActiveMutex);
+        active = mActive;
+    }
+
+    const LockoutStatus lockout = mLockout->Fail(mUserId);
+    if (lockout.mode != LockoutMode::kNone) {
+        LOGW("User {} is locked out after a failed attempt", mUserId);
+        ReportLockout(lockout);
+        // The lockout ends the authentication: stop the sensor from taking more attempts.
+        mLockedOut = true;
+        if (active)
+            active->Cancel();
+        return;
+    }
+
+    /*
+     * This runs on the worker thread, so the wait also delays the next attempt of the sensor. A
+     * cancellation of the operation ends it at once.
+     */
+    if (active)
+        active->WaitCanceled(kRejectDelayMs);
 }
 
 void Session::OnAuthAccepted(uint32_t fid, const hw_auth_token_t &hat) {
+    mLockout->Reset(mUserId);
     mCb->onAuthenticationSucceeded(static_cast<int32_t>(fid), ToAidlHat(hat));
 }
 
@@ -269,8 +342,11 @@ ndk::ScopedAStatus Session::invalidateAuthenticatorId() {
 }
 
 ndk::ScopedAStatus Session::resetLockout(const keymaster::HardwareAuthToken & /*hat*/) {
-    // The HAL never locks the sensor out, the framework does that.
-    return Post([this] { mCb->onLockoutCleared(); });
+    // Asked after a strong authentication of the user.
+    return Post([this] {
+        mLockout->Reset(mUserId);
+        mCb->onLockoutCleared();
+    });
 }
 
 ndk::ScopedAStatus Session::close() {
