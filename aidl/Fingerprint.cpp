@@ -75,7 +75,7 @@ ndk::ScopedAStatus Fingerprint::createSession(int32_t sensorId, int32_t userId,
         }
     }
 
-    auto session = ndk::SharedRefBase::make<Session>(userId, cb, mSensor);
+    auto session = ndk::SharedRefBase::make<Session>(userId, cb, mSensor, mLockout);
     mSession     = session;
     *out         = session;
 

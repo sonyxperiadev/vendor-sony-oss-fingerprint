@@ -11,6 +11,7 @@
 
 #include <aidl/android/hardware/biometrics/fingerprint/BnFingerprint.h>
 
+#include "aidl/LockoutTracker.h"
 #include "aidl/Session.h"
 #include "sensor/Sensor.h"
 
@@ -36,6 +37,8 @@ class Fingerprint : public BnFingerprint {
 
    private:
     const std::shared_ptr<sensor::Sensor> mSensor;
+    /** Shared by all sessions: the failed attempts do not start from zero in a new session. */
+    const std::shared_ptr<LockoutTracker> mLockout = std::make_shared<LockoutTracker>();
 
     std::mutex mMutex;
     std::weak_ptr<Session> mSession;
