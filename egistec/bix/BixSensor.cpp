@@ -738,15 +738,18 @@ Outcome BixSensor::Authenticate(int32_t userId, uint64_t operationId, SensorList
                     break;
                 }
 
-                // Template update, best effort.
-                StageResult update;
-                Stage(CommandId::kVerifyStage, StageEvent::kVerifyUpdate, update);
-
                 static_assert(sizeof(hw_auth_token_t) == kHatSize, "hw_auth_token_t is not packed");
                 listener.OnAcquired(Acquired::kGood);
                 listener.OnAuthAccepted(regs.fid[*slot], std::bit_cast<hw_auth_token_t>(*hatBytes));
                 outcome = Outcome::kDone;
                 done    = true;
+
+                /*
+                 * Template update, best effort. Only after the match was reported: the TZ app
+                 * takes a while to update and store the template, and the user should not wait.
+                 */
+                StageResult update;
+                Stage(CommandId::kVerifyStage, StageEvent::kVerifyUpdate, update);
                 break;
             }
 
