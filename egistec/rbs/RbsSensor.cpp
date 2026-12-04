@@ -214,14 +214,23 @@ Outcome RbsSensor::Authenticate(int32_t userId, uint64_t operationId, SensorList
                     listener.OnAuthRejected();
                 }
 
-                rc = mTrustlet.UpdateTemplate(updated);
-                if (rc)
-                    break;
+                /*
+                 * Report a match right away: updating and saving the template takes the TZ app a
+                 * while, and the user should not wait for it.
+                 */
+                if (matched) {
+                    LOGI("Authentication successful: fid = {}", result.match_id);
+                    listener.OnAuthAccepted(result.match_id, result.hat);
+                }
 
-                if (updated) {
+                rc = mTrustlet.UpdateTemplate(updated);
+                if (!rc && updated)
                     rc = mTrustlet.SaveTemplate();
-                    if (rc)
-                        break;
+
+                if (matched && rc) {
+                    // The match was already reported, an error now must not turn it into a failure.
+                    LOGE("Updating the template after a match failed, rc = {}", rc);
+                    rc = 0;
                 }
 
                 state = State::kWaitFingerLost;
@@ -274,15 +283,8 @@ Outcome RbsSensor::Authenticate(int32_t userId, uint64_t operationId, SensorList
     const int finalizeRc = mTrustlet.FinalizeIdentify();
     Sleep();
 
-    if (outcome == Outcome::kDone && finalizeRc) {
-        LOGE("FinalizeIdentify failed, rc = {}", finalizeRc);
-        outcome = Outcome::kFailed;
-    }
-
-    if (outcome == Outcome::kDone && matched) {
-        LOGI("Authentication successful: fid = {}", result.match_id);
-        listener.OnAuthAccepted(result.match_id, result.hat);
-    }
+    // The loop ends without an error only on a match, which was already reported: only log.
+    LOGE_IF(finalizeRc, "FinalizeIdentify failed, rc = {}", finalizeRc);
 
     return outcome;
 }
